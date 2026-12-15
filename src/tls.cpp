@@ -18,10 +18,9 @@ std::string tls_error_string() {
 // ---------------- TlsContext ----------------
 
 TlsContext::TlsContext(const std::string& cert_file, const std::string& key_file) {
-    ctx_ = SSL_CTX_new(TLS_server_method());  // "negotiate the best TLS version both sides support"
+    ctx_ = SSL_CTX_new(TLS_server_method());
     if (!ctx_) throw std::runtime_error("SSL_CTX_new failed: " + tls_error_string());
 
-    // Refuse the old, broken protocol versions (SSLv3, TLS 1.0, TLS 1.1).
     SSL_CTX_set_min_proto_version(ctx_, TLS1_2_VERSION);
 
     if (SSL_CTX_use_certificate_file(ctx_, cert_file.c_str(), SSL_FILETYPE_PEM) <= 0) {
@@ -34,7 +33,6 @@ TlsContext::TlsContext(const std::string& cert_file, const std::string& key_file
         SSL_CTX_free(ctx_);
         throw std::runtime_error("cannot load private key '" + key_file + "': " + err);
     }
-    // Make sure the key actually belongs to the certificate.
     if (SSL_CTX_check_private_key(ctx_) != 1) {
         SSL_CTX_free(ctx_);
         throw std::runtime_error("private key does not match the certificate");
@@ -49,17 +47,18 @@ TlsContext::~TlsContext() {
 
 TlsConnection::TlsConnection(SSL_CTX* ctx, int fd) {
     ssl_ = SSL_new(ctx);
-    if (ssl_) SSL_set_fd(ssl_, fd);  // BIO_NOCLOSE semantics: we keep owning the fd
+    if (ssl_) SSL_set_fd(ssl_, fd);  // we keep ownership of the fd
 }
 
 TlsConnection::~TlsConnection() {
+    shutdown();
     if (ssl_) SSL_free(ssl_);
 }
 
 bool TlsConnection::handshake() {
     if (!ssl_) return false;
     ERR_clear_error();
-    int r = SSL_accept(ssl_);  // key exchange, certificate sent, session keys derived
+    int r = SSL_accept(ssl_);
     if (r == 1) {
         handshaken_ = true;
         return true;
@@ -80,13 +79,13 @@ TlsIo TlsConnection::read(char* buf, std::size_t len, std::size_t& n) {
     }
 
     switch (SSL_get_error(ssl_, r)) {
-        case SSL_ERROR_ZERO_RETURN:  // close_notify received
+        case SSL_ERROR_ZERO_RETURN:
             return TlsIo::Closed;
         case SSL_ERROR_WANT_READ:
-        case SSL_ERROR_WANT_WRITE:   // can surface when SO_RCVTIMEO fires
+        case SSL_ERROR_WANT_WRITE:
             return TlsIo::Timeout;
         case SSL_ERROR_SYSCALL:
-            // OpenSSL reports a socket timeout as a syscall error with EAGAIN.
+            // A socket timeout shows up as EAGAIN.
             if (errno == EAGAIN || errno == EWOULDBLOCK) return TlsIo::Timeout;
             fatal_ = true;
             return TlsIo::Error;
@@ -114,6 +113,6 @@ bool TlsConnection::write_all(const std::string& data) {
 void TlsConnection::shutdown() {
     if (ssl_ && handshaken_ && !fatal_) {
         ERR_clear_error();
-        SSL_shutdown(ssl_);  // send close_notify; we don't wait for the peer's reply
+        SSL_shutdown(ssl_);  // send close_notify, don't wait for the reply
     }
 }
