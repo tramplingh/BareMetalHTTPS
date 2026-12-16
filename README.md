@@ -1,6 +1,6 @@
 # https-server
 
-A multithreaded HTTPS/1.1 server written from scratch in C++17 on POSIX sockets and OpenSSL. It is a learning-focused systems project: small enough to read end to end, with every piece (parser, thread pool, router, TLS wrapper, logger, config loader) written by hand.
+A multithreaded HTTP/1.1 server over TLS (HTTPS), written from scratch in C++17 on POSIX sockets and OpenSSL. It is a learning-focused systems project: small enough to read end to end, with every piece (parser, thread pool, router, TLS wrapper, logger, config loader) written by hand.
 
 **Highlights**
 
@@ -165,6 +165,8 @@ One line per request, in UTC:
 
 Fields: timestamp, client address, method, path, status, response body size, and processing time (from the moment the request is fully received until the response is written; waiting on the client is excluded). Requests that could not be parsed are logged with `-` for method and path. Server events use `[INFO]`, `[WARN]` and `[ERROR]` lines.
 
+Access logging has a large effect on throughput, because every request writes a line while holding a global mutex. The benchmarks below discard the access log, so they should not be compared with a run that writes every request to a file or terminal.
+
 ## Design notes
 
 **Thread pool.** A fixed number of workers pull tasks from a mutex-protected queue using a `std::condition_variable` (predicate form, to handle spurious wakeups). Tasks run outside the lock. The queue is bounded; when it is full the connection is dropped instead of letting memory grow. Shutdown drains queued work and joins every worker.
@@ -218,6 +220,11 @@ Measured on an Intel Core i5-13450HX (16 logical cores) under WSL2 (Linux 6.18),
 | 4 | 7,496 | 200 µs | 575 µs |
 | 8 | 9,178 | 444 µs | 1.49 ms |
 
+**How to read these numbers**
+
+- **Treat throughput as the headline figure.** The latency columns are the time wrk sees from writing a request to receiving the response. wrk starts that timer after the connection (and TLS handshake) is established, so the handshake itself is not included, even in the `Connection: close` table.
+- **The latency columns are not per-client tail latency under load.** With 64 connections and at most 8 workers, only as many connections as workers are served at a time (see the second observation below). The p99 therefore mostly reflects the service time of the active connections, not how long every one of the 64 clients waits for its turn.
+
 Observations:
 
 - **Handshakes dominate the cost.** With one worker, keep-alive handles about 6x more requests per second than a new connection per request (13.5k vs 2.2k).
@@ -243,6 +250,7 @@ HTTP/2 and HTTP/3, WebSockets, databases, load balancing, custom cryptography, c
 - [x] Unit tests (parser, router, thread pool, config, static files)
 - [x] CMake build
 - [x] Benchmark results (`benchmarks/results.md`)
+
 ## License
 
 MIT
