@@ -1,6 +1,6 @@
 # https-server
 
-A multithreaded HTTPS/1.1 server written from scratch in C++17 on POSIX sockets and OpenSSL. It is a learning-focused systems project: small enough to read end to end, with every piece (parser, thread pool, router, TLS wrapper, logger, config loader) written by hand.
+A multithreaded HTTPS/1.1 server written from scratch in C++17 on POSIX sockets and OpenSSL. It is a learning-focused systems project: small enough to read end to end, with a parser, thread pool, router, TLS wrapper, logger, and a config loader.
 
 **Highlights**
 
