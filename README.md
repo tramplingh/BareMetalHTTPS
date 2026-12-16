@@ -196,16 +196,35 @@ Fields: timestamp, client address, method, path, status, response body size, and
 
 For each worker count (1, 2, 4, 8) it starts a fresh Release server, runs `wrk -t4 -c64 -d30s --latency` against `GET /`, and records requests/sec, average latency and p99 latency, once with keep-alive and once with `Connection: close` (a full TCP + TLS handshake per request). Settings are overridable (`DURATION`, `CONNS`, `THREAD_COUNTS`, ...). It also prints the CPU, OS, compiler, OpenSSL and wrk versions, and keeps the raw wrk output in `benchmarks/raw/`. See `benchmarks/results.md` for methodology notes.
 
-<!--
-Fill in with your own measured numbers before publishing:
+### Results
 
-| Threads | Requests/sec | Avg latency | p99 latency |
+Measured on an Intel Core i5-13450HX (16 logical cores) under WSL2 (Linux 6.18), g++ 15.2.0 Release build, OpenSSL 3.5.5, wrk 4.1.0. Client and server ran on the same machine. Load: `wrk -t4 -c64 -d30s --latency` against `GET /`, with the access log discarded.
+
+**Keep-alive** (connections reused)
+
+| Worker threads | Requests/sec | Avg latency | p99 latency |
 |---|---|---|---|
-| 1 | | | |
-| 2 | | | |
-| 4 | | | |
-| 8 | | | |
--->
+| 1 | 13,546 | 62 µs | 164 µs |
+| 2 | 23,481 | 76 µs | 159 µs |
+| 4 | 41,591 | 88 µs | 151 µs |
+| 8 | 74,199 | 103 µs | 163 µs |
+
+**New TCP + TLS handshake per request** (`Connection: close`)
+
+| Worker threads | Requests/sec | Avg latency | p99 latency |
+|---|---|---|---|
+| 1 | 2,244 | 101 µs | 286 µs |
+| 2 | 4,650 | 101 µs | 282 µs |
+| 4 | 7,496 | 200 µs | 575 µs |
+| 8 | 9,178 | 444 µs | 1.49 ms |
+
+Observations:
+
+- **Handshakes dominate the cost.** With one worker, keep-alive handles about 6x more requests per second than a new connection per request (13.5k vs 2.2k).
+- **Keep-alive scales close to linearly**: 5.5x from 1 to 8 workers (1.7x–1.8x per doubling). Each worker serves one connection at a time, so only as many connections as workers are active while the rest wait. Average requests in flight (req/s × avg latency) match the worker count (0.8, 1.8, 3.6, 7.6 for 1, 2, 4, 8 workers) even though wrk opens 64 connections, and with only 8 connections the 8-worker server was no slower (93.1k req/s). This measures how many connections are served in parallel, not how many clients the server can hold (see Known limitations).
+- **With a handshake per request, scaling flattens**: 4.1x at 8 workers (2.07x, 1.61x, 1.22x per doubling), and p99 latency grows from 0.29 ms to 1.49 ms. Likely causes (not profiled): the handshake is CPU-heavy, and wrk's own TLS work shares the CPU.
+- **Results vary between runs**: within about 2% in `Connection: close` mode and by up to about 15% in keep-alive mode, so treat them as approximate.
+
 
 ## Known limitations
 
@@ -223,8 +242,7 @@ HTTP/2 and HTTP/3, WebSockets, databases, load balancing, custom cryptography, c
 
 - [x] Unit tests (parser, router, thread pool, config, static files)
 - [x] CMake build
-- [ ] Published benchmark results (run `benchmarks/bench.sh` and paste the output above and into `benchmarks/results.md`)
-
+- [x] Benchmark results (`benchmarks/results.md`)
 ## License
 
-Choose a license (e.g. MIT) and add a `LICENSE` file.
+MIT
